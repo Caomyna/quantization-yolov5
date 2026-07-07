@@ -35,8 +35,9 @@ def postprocess_detections(
     """
     h, w = original_shape
     scale = min(input_size / h, input_size / w)
-    pad_h = (input_size - int(h * scale)) // 2
-    pad_w = (input_size - int(w * scale)) // 2
+    new_h, new_w = int(h * scale), int(w * scale)
+    pad_h = (input_size - new_h) // 2
+    pad_w = (input_size - new_w) // 2
     
     results = []
     
@@ -64,10 +65,11 @@ def postprocess_detections(
             continue
         
         # Convert to original image coordinates (corner format for NMS)
-        x1 = (x - pad_w) / scale
-        y1 = (y - pad_h) / scale
-        x2 = (x + w_box - pad_w) / scale
-        y2 = (y + h_box - pad_h) / scale
+        # YOLOv5 output is in center format (x_center, y_center, width, height)
+        x1 = (x - w_box / 2 - pad_w) / scale
+        y1 = (y - h_box / 2 - pad_h) / scale
+        x2 = (x + w_box / 2 - pad_w) / scale
+        y2 = (y + h_box / 2 - pad_h) / scale
         
         # Clamp to image bounds
         x1 = max(0, min(x1, w))
@@ -83,9 +85,9 @@ def postprocess_detections(
         return results
     
     # Apply NMS
-    boxes = np.array(boxes)
-    scores = np.array(scores)
-    class_ids = np.array(class_ids)
+    boxes = np.array(boxes, dtype=np.float32)
+    scores = np.array(scores, dtype=np.float32)
+    class_ids = np.array(class_ids, dtype=np.int32)
     
     keep_indices = apply_nms(boxes, scores, class_ids, iou_threshold)
     
@@ -152,7 +154,7 @@ def convert_3output_to_detections(
         
         class_id = int(class_ids[i])
         
-        # Convert corner format to center format, then to pixel coords
+        # Boxes are in corner format (x1, y1, x2, y2) normalized to [0, 1]
         x1_norm, y1_norm, x2_norm, y2_norm = boxes[i]
         
         # Scale to input_size (640)
@@ -161,17 +163,11 @@ def convert_3output_to_detections(
         x2_scaled = x2_norm * input_size
         y2_scaled = y2_norm * input_size
         
-        # Convert to center format
-        cx = (x1_scaled + x2_scaled) / 2
-        cy = (y1_scaled + y2_scaled) / 2
-        bw = x2_scaled - x1_scaled
-        bh = y2_scaled - y1_scaled
-        
-        # Adjust to original image space
-        original_x1 = (cx - bw / 2 - pad_w) / scale
-        original_y1 = (cy - bh / 2 - pad_h) / scale
-        original_x2 = (cx + bw / 2 - pad_w) / scale
-        original_y2 = (cy + bh / 2 - pad_h) / scale
+        # Adjust to original image space (corner format)
+        original_x1 = (x1_scaled - pad_w) / scale
+        original_y1 = (y1_scaled - pad_h) / scale
+        original_x2 = (x2_scaled - pad_w) / scale
+        original_y2 = (y2_scaled - pad_h) / scale
         
         # Clamp to image boundaries
         original_x1 = max(0.0, min(original_x1, float(w)))

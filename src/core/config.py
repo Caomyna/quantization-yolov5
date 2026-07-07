@@ -19,16 +19,6 @@ REPORTS_DIR = BASE_DIR / "reports"
 OUTPUT_DIR = BASE_DIR / "output"
 
 # ============================================================================
-# QUANTIZATION PARAMETERS
-# ============================================================================
-QUANTIZATION_CONFIG: Dict[str, Any] = {
-    "min_positive_val": 1e-7,
-    "max_finite_val": 3.4e+38,
-    "keep_io_types": False,
-    "disable_shape_infer": False,
-}
-
-# ============================================================================
 # BENCHMARKING PARAMETERS
 # ============================================================================
 BENCHMARK_CONFIG: Dict[str, Any] = {

@@ -21,11 +21,38 @@ def compute_iou(box1: np.ndarray, boxes2: np.ndarray) -> np.ndarray:
     Returns:
         IoU values [N]
     """
-    # Area of box1
-    area1 = (box1[2] - box1[0]) * (box1[3] - box1[1])
+    # Cast to float64 for numerical stability
+    box1 = np.asarray(box1, dtype=np.float64)
+    boxes2 = np.asarray(boxes2, dtype=np.float64)
     
-    # Areas of boxes2
-    areas2 = (boxes2[:, 2] - boxes2[:, 0]) * (boxes2[:, 3] - boxes2[:, 1])
+    # Validate box1 - check for NaN/Inf
+    if np.any(np.isnan(box1)) or np.any(np.isinf(box1)):
+        return np.zeros(len(boxes2), dtype=np.float64)
+    
+    # Ensure valid coordinates (x2 > x1, y2 > y1)
+    if box1[2] <= box1[0] or box1[3] <= box1[1]:
+        return np.zeros(len(boxes2), dtype=np.float64)
+    
+    # Clip to reasonable bounds to prevent overflow
+    box1 = np.clip(box1, 0, 10000)
+    
+    # Area of box1 (use float64 to prevent overflow)
+    area1 = float(box1[2] - box1[0]) * float(box1[3] - box1[1])
+    
+    # Validate and clip boxes2
+    boxes2 = np.clip(boxes2, 0, 10000)
+    
+    # Calculate widths and heights
+    widths = boxes2[:, 2] - boxes2[:, 0]
+    heights = boxes2[:, 3] - boxes2[:, 1]
+    
+    # Filter invalid boxes (width <= 0, height <= 0, NaN, or Inf)
+    valid_mask = (widths > 0) & (heights > 0) & \
+                 ~np.isnan(widths) & ~np.isnan(heights) & \
+                 ~np.isinf(widths) & ~np.isinf(heights)
+    
+    # Calculate areas (set to 0 for invalid boxes)
+    areas2 = np.where(valid_mask, widths * heights, 0.0)
     
     # Intersection coordinates
     x1 = np.maximum(box1[0], boxes2[:, 0])
@@ -33,11 +60,21 @@ def compute_iou(box1: np.ndarray, boxes2: np.ndarray) -> np.ndarray:
     x2 = np.minimum(box1[2], boxes2[:, 2])
     y2 = np.minimum(box1[3], boxes2[:, 3])
     
-    # Intersection area
-    intersection = np.maximum(0, x2 - x1) * np.maximum(0, y2 - y1)
+    # Intersection area (only for valid boxes)
+    inter_w = np.maximum(0.0, x2 - x1)
+    inter_h = np.maximum(0.0, y2 - y1)
+    intersection = inter_w * inter_h
     
-    # IoU
-    iou = intersection / (area1 + areas2 - intersection + 1e-6)
+    # IoU with numerical stability (avoid division by zero)
+    union = area1 + areas2 - intersection
+    iou = np.where(
+        union > 1e-6,
+        intersection / union,
+        0.0
+    )
+    
+    # Clean up any remaining NaN/Inf values
+    iou = np.nan_to_num(iou, nan=0.0, posinf=0.0, neginf=0.0)
     
     return iou
 
@@ -60,6 +97,38 @@ def apply_nms(
     Returns:
         List of indices to keep
     """
+    if len(boxes) == 0:
+        return []
+    
+    # Convert to float64 for numerical stability
+    boxes = np.asarray(boxes, dtype=np.float64)
+    scores = np.asarray(scores, dtype=np.float64)
+    class_ids = np.asarray(class_ids, dtype=np.int32)
+    
+    # Validate boxes - filter out invalid detections
+    valid_mask = np.ones(len(boxes), dtype=bool)
+    
+    for i, box in enumerate(boxes):
+        # Check for NaN or Inf
+        if np.any(np.isnan(box)) or np.any(np.isinf(box)):
+            valid_mask[i] = False
+            continue
+        
+        # Check valid coordinates (x2 > x1, y2 > y1)
+        if box[2] <= box[0] or box[3] <= box[1]:
+            valid_mask[i] = False
+            continue
+        
+        # Check reasonable bounds (within 10000x10000)
+        if np.any(np.abs(box) > 10000):
+            valid_mask[i] = False
+            continue
+    
+    # Filter valid boxes only
+    boxes = boxes[valid_mask]
+    scores = scores[valid_mask]
+    class_ids = class_ids[valid_mask]
+    
     if len(boxes) == 0:
         return []
     

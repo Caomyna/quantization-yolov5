@@ -180,3 +180,89 @@ class BenchmarkEngine(BaseONNXModel):
             num_images=len(image_paths),
             warmup_iterations=warmup,
         )
+
+
+def load_test_images(dataset_dir: Path, annotation_file: Path = None, max_images: int = 1000) -> List[Path]:
+    """
+    Find image files in dataset directory.
+    
+    Args:
+        dataset_dir: Directory containing images
+        annotation_file: Optional COCO annotation file
+        max_images: Maximum number of images to load
+        
+    Returns:
+        List of image paths
+    """
+    from pycocotools.coco import COCO
+    
+    dataset_dir = Path(dataset_dir)
+    if not dataset_dir.exists():
+        raise FileNotFoundError(f"Dataset not found: {dataset_dir}")
+    
+    exts = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".webp"}
+    
+    # If annotation file provided, use COCO-based selection
+    if annotation_file and Path(annotation_file).exists():
+        coco = COCO(str(annotation_file))
+        
+        # Get all image IDs sorted
+        img_ids = sorted(coco.getImgIds())
+        
+        # Limit to max_images
+        if max_images > 0:
+            img_ids = img_ids[:max_images]
+        
+        # Load image paths in the same order as COCO image IDs
+        images = []
+        for img_id in img_ids:
+            img_info = coco.loadImgs(img_id)[0]
+            img_path = dataset_dir / img_info["file_name"]
+            if img_path.exists():
+                images.append(img_path)
+            else:
+                logger.warning(f"Image not found: {img_path}")
+        return images
+    
+    images = sorted(
+        p for e in exts for p in list(dataset_dir.glob(f"*{e}")) + list(dataset_dir.glob(f"*{e.upper()}"))
+    )
+    if not images:
+        raise ValueError(f"No images in {dataset_dir}")
+    if len(images) > max_images:
+        images = images[:max_images]
+    
+    return images
+
+
+def compare_benchmarks(metrics_a: InferenceMetrics, metrics_b: InferenceMetrics) -> Dict[str, float]:
+    """
+    Compare two benchmark results.
+    
+    Args:
+        metrics_a: First model metrics
+        metrics_b: Second model metrics
+        
+    Returns:
+        Dictionary with comparison metrics
+    """
+    if metrics_a is None or metrics_b is None:
+        return {
+            "latency_speedup": 0,
+            "latency_reduction_pct": 0,
+            "throughput_improvement": 0,
+            "size_reduction_pct": 0,
+        }
+    
+    return {
+        "latency_speedup": round(metrics_a.avg_latency_ms / metrics_b.avg_latency_ms, 4),
+        "latency_reduction_pct": round(
+            (metrics_a.avg_latency_ms - metrics_b.avg_latency_ms) / metrics_a.avg_latency_ms * 100, 2
+        ),
+        "throughput_improvement": round(
+            metrics_b.throughput_fps / metrics_a.throughput_fps, 4
+        ),
+        "size_reduction_pct": round(
+            (metrics_a.model_size_mb - metrics_b.model_size_mb) / metrics_a.model_size_mb * 100, 2
+        ),
+    }

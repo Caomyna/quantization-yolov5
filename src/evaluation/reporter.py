@@ -26,6 +26,7 @@ def save_evaluation_results(
         "model_name": eval_results.get("model_name"),
         "fp32_evaluation": eval_results.get("fp32_eval"),
         "fp16_evaluation": eval_results.get("fp16_eval"),
+        "int8_evaluation": eval_results.get("int8_eval"),
     }
     
     with open(output_path, "w") as f:
@@ -38,29 +39,30 @@ def save_evaluation_results(
 
 def save_evaluation_excel(
     eval_results: List[Dict[str, Any]],
-    output_dir: Path
+    output_path: Path
 ):
     """
     Save evaluation results as Excel file.
     
     Args:
         eval_results: List of evaluation result dictionaries
-        output_dir: Output directory
+        output_path: Full path to output Excel file
     """
     import pandas as pd
     from openpyxl.styles import Font, Alignment
     
-    output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
     
-    # Create summary Excel file
-    excel_path = output_dir / "evaluation_summary.xlsx"
+    # Use provided path directly
+    excel_path = output_path
     
     flat_data = []
     for result in eval_results:
         model_name = result["model_name"]
-        fp32_eval = result["fp32_eval"]
-        fp16_eval = result["fp16_eval"]
+        fp32_eval = result.get("fp32_eval")
+        fp16_eval = result.get("fp16_eval")
+        int8_eval = result.get("int8_eval")
         
         # FP32 row
         if fp32_eval:
@@ -76,7 +78,7 @@ def save_evaluation_excel(
                 "Num Images": fp32_eval.get("num_images", 0),
                 "Num Predictions": fp32_eval.get("num_predictions", 0),
                 "Eval Time (s)": fp32_eval.get("elapsed_time_sec", 0),
-                "Notes": "",
+                "Notes": "Baseline",
             })
         
         # FP16 row
@@ -98,6 +100,28 @@ def save_evaluation_excel(
                 "Num Images": fp16_eval.get("num_images", 0),
                 "Num Predictions": fp16_eval.get("num_predictions", 0),
                 "Eval Time (s)": fp16_eval.get("elapsed_time_sec", 0),
+                "Notes": f"mAP50 diff: {map50_diff:.4f}, mAP50-95 diff: {map50_95_diff:.4f}",
+            })
+        
+        # INT8 row
+        if int8_eval:
+            int8_metrics = int8_eval.get("metrics", {})
+            fp32_metrics = fp32_eval.get("metrics", {}) if fp32_eval else {}
+            
+            map50_diff = fp32_metrics.get("map50", 0) - int8_metrics.get("map50", 0)
+            map50_95_diff = fp32_metrics.get("map50_95", 0) - int8_metrics.get("map50_95", 0)
+            
+            flat_data.append({
+                "Model": f"{model_name}_int8.onnx",
+                "Precision Type": "INT8",
+                "Precision": int8_metrics.get("precision", 0),
+                "Recall": int8_metrics.get("recall", 0),
+                "F1-score": int8_metrics.get("f1_score", 0),
+                "mAP@0.50": int8_metrics.get("map50", 0),
+                "mAP@0.50:0.95": int8_metrics.get("map50_95", 0),
+                "Num Images": int8_eval.get("num_images", 0),
+                "Num Predictions": int8_eval.get("num_predictions", 0),
+                "Eval Time (s)": int8_eval.get("elapsed_time_sec", 0),
                 "Notes": f"mAP50 diff: {map50_diff:.4f}, mAP50-95 diff: {map50_95_diff:.4f}",
             })
     
