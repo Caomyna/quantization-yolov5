@@ -29,41 +29,84 @@ from src.evaluation.reporter import save_evaluation_results, save_evaluation_exc
 
 logger = logging.getLogger(__name__)
 
-
-# def preprocess_for_quantization(image, input_size=640):
-#     """
-#     Preprocess image for INT8 quantization calibration.
-#     Chuẩn YOLOv5 preprocessing: BGR → RGB → Letterbox → Normalize [0,1] → CHW
-    
-#     Args:
-#         image: Input image (BGR format from OpenCV)
-#         input_size: Model input size (default: 640)
-        
-#     Returns:
-#         Preprocessed tensor [1, 3, input_size, input_size]
-#     """
-#     # BGR to RGB
-#     img = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-    
-#     # Letterbox resize (maintain aspect ratio)
-#     h, w = img.shape[:2]
-#     scale = min(input_size / h, input_size / w)
-#     new_h, new_w = int(h * scale), int(w * scale)
-#     img = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
-    
-#     # Pad to input_size
-#     padded = np.full((input_size, input_size, 3), 114, dtype=np.uint8)
-#     pad_h = (input_size - new_h) // 2
-#     pad_w = (input_size - new_w) // 2
-#     padded[pad_h:pad_h + new_h, pad_w:pad_w + new_w] = img
-    
-#     # Normalize to [0, 1]
-#     tensor = padded.astype(np.float32) / 255.0
-    
-#     # HWC to CHW and add batch dimension
-#     tensor = np.transpose(tensor, (2, 0, 1))[None, :]
-    
-#     return tensor
+NODES_TO_EXCLUDE = [
+    "node_conv2d_24",
+      "node_Sigmoid_24",
+      "node_silu_24",
+      "node_silu",
+      "node_silu_1",
+      "node_silu_2",
+      "node_silu_5",
+      "node_silu_3",
+      "node_silu_4",
+      "node_silu_6",
+      "node_silu_7",
+      "node_silu_8",
+      "node_silu_13",
+      "node_silu_9",
+      "node_silu_10",
+      "node_silu_11",
+      "node_silu_12",
+      "node_silu_14",
+      "node_silu_15",
+      "node_silu_16",
+      "node_silu_23",
+      "node_silu_17",
+      "node_silu_18",
+      "node_silu_19",
+      "node_silu_20",
+      "node_silu_21",
+      "node_silu_22",
+      "node_silu_25",
+      "node_silu_26",
+      "node_silu_29",
+      "node_silu_27",
+      "node_silu_28",
+      "node_silu_30",
+      "node_silu_31",
+      "node_silu_32",
+      "node_silu_33",
+      "node_silu_34",
+      "node_silu_37",
+      "node_silu_35",
+      "node_silu_36",
+      "node_silu_38",
+      "node_silu_39",
+      "node_silu_40",
+      "node_silu_43",
+      "node_silu_41",
+      "node_silu_42",
+      "node_silu_44",
+      "node_silu_45",
+      "node_silu_46",
+      "node_silu_49",
+      "node_silu_47",
+      "node_silu_48",
+      "node_silu_50",
+      "node_silu_51",
+      "node_silu_52",
+      "node_silu_55",
+      "node_silu_53",
+      "node_silu_54",
+      "node_silu_56",
+      "node_cat",
+      "node_cat_1",
+      "node_cat_2",
+      "node_cat_3",
+      "node_cat_4",
+      "node_cat_5",
+      "node_cat_6",
+      "node_cat_7",
+      "node_cat_8",
+      "node_cat_9",
+      "node_cat_13",
+      "node_cat_10",
+      "node_cat_11",
+      "node_cat_14",
+      "node_cat_12",
+      "node_cat_15",
+      "node_cat_16"
+    ]
 
 
 class CocoCalibrationDataReader(CalibrationDataReader):
@@ -222,53 +265,9 @@ def quantize_int8_ptq(
         quant_format=QuantFormat.QDQ,
         activation_type=QuantType.QUInt8,
         weight_type=QuantType.QInt8,
-        op_types_to_quantize=["Conv"],
-        # nodes_to_exclude=NODES_TO_EXCLUDE,  # Disabled to avoid excluding output0
+        # op_types_to_quantize=["Conv"],
+        nodes_to_exclude=NODES_TO_EXCLUDE,  # Disabled to avoid excluding output0
     )
-#         model_name="FP32",
-#         dataset_dir=DATASET_DIR,
-#         annotation_file=ANNOTATION_FILE,
-#         max_images=max_images,
-#     )
-#     fp32_metrics = fp32_engine.evaluate()
-    
-#     # Evaluate INT8
-#     logger.info("Evaluating INT8 model...")
-#     int8_engine = EvaluationEngine(
-#         model_path=int8_path,
-#         model_name="INT8",
-#         dataset_dir=DATASET_DIR,
-#         annotation_file=ANNOTATION_FILE,
-#         max_images=max_images,
-#     )
-#     int8_metrics = int8_engine.evaluate()
-    
-#     # Compare
-#     fp32_map50 = fp32_metrics["metrics"]["map50"]
-#     int8_map50 = int8_metrics["metrics"]["map50"]
-#     map50_drop = fp32_map50 - int8_map50
-#     map50_drop_percent = (map50_drop / fp32_map50 * 100) if fp32_map50 > 0 else 0
-    
-#     logger.info(f"FP32 mAP@50:  {fp32_map50:.4f}")
-#     logger.info(f"INT8 mAP@50:  {int8_map50:.4f}")
-#     logger.info(f"mAP@50 drop:  {map50_drop:.4f} ({map50_drop_percent:.2f}%)")
-    
-#     if 1.0 <= map50_drop_percent <= 4.0:
-#         logger.info(f"PASS: Accuracy drop {map50_drop_percent:.2f}% is within 1-4% threshold")
-#     else:
-#         logger.warning(f"FAIL: Accuracy drop {map50_drop_percent:.2f}% exceeds 4% threshold!")
-#         logger.warning("Consider: (1) More calibration data, (2) INT8 QAT, (3) Reduce pruning ratio")
-    
-#     return {
-#         "fp32_map50": fp32_map50,
-#         "int8_map50": int8_map50,
-#         "map50_drop": map50_drop,
-#         "map50_drop_percent": map50_drop_percent,
-#         "pass": 1.0 <= map50_drop_percent <= 4.0,
-#         "fp32_metrics": fp32_metrics,
-#         "int8_metrics": int8_metrics,
-#     }
-
 
 def parse_args():
     """Parse command line arguments."""
