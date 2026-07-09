@@ -6,42 +6,35 @@ This project implements an end-to-end pipeline for quantizing YOLOv5 object dete
 
 ### Purpose
 
-- **FP16 Quantization**: Convert FP32 ONNX models to optimized FP16 format with ~50% size reduction
-- **INT8 PTQ Quantization**: Apply Post-Training Quantization with ~73% size reduction and ~1.28x speedup
-- **Sensitive Node Detection**: Hybrid algorithm combining structural analysis and activation error analysis to identify accuracy-sensitive nodes
-- **Model Validation**: Validate model correctness at each stage
+- **FP16 Quantization**: Convert FP32 ONNX models to FP16 format via `onnxconverter_common`
+- **INT8 PTQ Quantization**: Apply Post-Training Quantization via ONNX Runtime with calibration data
+- **Sensitive Node Detection**: Hybrid algorithm combining structural analysis and activation error analysis to identify accuracy-sensitive nodes for mixed-precision quantization
+- **Model Validation**: Validate ONNX model correctness via checker, shape inference, and runtime inference
 - **Performance Benchmarking**: Measure latency, throughput, and memory usage
 - **Accuracy Evaluation**: Evaluate detection accuracy using COCO metrics
 - **Traffic Analysis Demo**: Vehicle detection and counting from video input
-- **Support deployment optimization** for edge devices with GPU acceleration
 
 ### Features
 
 - **ONNX Validation**: Validate ONNX models for correctness and runtime compatibility
-- **FP16 Quantization**: Convert FP32 ONNX models to FP16 using `onnxconverter_common`
+- **FP16 Quantization**: FP32 → FP16 conversion with YOLOv5 graph fixes
 - **INT8 PTQ Quantization**: Static quantization using ONNX Runtime with calibration data
-- **Hybrid Sensitivity Detection**: 4-phase algorithm to identify nodes sensitive to quantization
-  - Phase 1: Structural Analysis (~1s)
-  - Phase 2: Activation Error Analysis (~10min)
-  - Phase 3: Sensitivity Classification (~1s)
-  - Phase 4: Strategy Generation (~1s)
-- **Mixed Precision Strategies**: Conservative, Moderate, and Aggressive exclusion strategies
-- **Performance Benchmarking**: Measure latency, throughput, and memory usage
+- **Hybrid Sensitivity Detection**: 4-phase algorithm (Structural → Activation Error → Classification → Strategy)
+- **Performance Benchmarking**: Measure latency, throughput, and memory with statistical metrics (P95/P99)
 - **Accuracy Evaluation**: Compute COCO metrics (Precision, Recall, mAP50, mAP50-95)
 - **Batch Processing**: Benchmark and evaluate multiple models automatically
 - **Traffic Analysis Demo**: Vehicle detection and counting from video
-- **Modular Architecture**: Clean separation of concerns for easy extension
+- **Modular Architecture**: Shared base classes (`BaseONNXModel`) for session creation and metadata extraction
 
 ### Technologies
 
-- **Python 3.9**
+- **Python 3.11**
 - **ONNX 1.15+** - Model interchange format
 - **ONNX Runtime** - Model inference and validation
 - **onnxconverter-common** - FP16 quantization
 - **OpenCV** - Image and video processing
 - **pycocotools** - COCO dataset evaluation
-- **pandas** - Data manipulation and Excel export
-- **Matplotlib** - Visualization (optional)
+- **pandas / openpyxl** - Excel report generation
 - **tqdm** - Progress bars
 
 ---
@@ -52,38 +45,42 @@ This project implements an end-to-end pipeline for quantizing YOLOv5 object dete
 quantization-yolov5/
 ├── src/                            # Source code
 │   ├── core/                       # Core utilities
-│   │   ├── config.py               # Centralized configuration
-│   │   ├── path_setup.py           # Python path setup
-│   │   └── base.py                 # Base classes
+│   │   ├── __init__.py
+│   │   ├── config.py               # Centralized configuration (paths, params, COCO classes)
+│   │   ├── path_setup.py           # Python path setup for direct script execution
+│   │   └── base.py                 # BaseONNXModel - shared session creation & metadata extraction
 │   │
 │   ├── quantization/               # Quantization module
-│   │   ├── fp16.py                 # FP32 → FP16 conversion
-│   │   ├── validator.py            # ONNX model validation
-│   │   ├── int8_ptq.py             # INT8 Post-Training Quantization
-│   │   └── sensitive_node_detector.py  # Hybrid sensitivity detection
+│   │   ├── __init__.py
+│   │   ├── fp16.py                 # FP32 → FP16 conversion (8-step pipeline)
+│   │   ├── validator.py            # ONNX model validation (checker + shape inference + runtime)
+│   │   ├── int8_ptq.py             # INT8 Post-Training Quantization (7-step pipeline)
+│   │   └── sensitive_node_detector.py  # Hybrid sensitivity detection (4-phase)
 │   │
 │   ├── benchmarking/               # Benchmarking module
-│   │   ├── benchmark.py            # Core benchmarking logic
-│   │   ├── reporter.py             # Report generation (JSON/Excel)
-│   │   ├── run.py                  # CLI entry point (deprecated)
-│   │   └── run_int8_ptq_quick.py   # Quick benchmark for INT8 PTQ models
+│   │   ├── __init__.py
+│   │   ├── benchmark.py            # BenchmarkEngine (extends BaseONNXModel)
+│   │   └── reporter.py             # Report generation (JSON/Excel)
 │   │
 │   ├── evaluation/                 # Evaluation module
-│   │   ├── evaluator.py            # COCO evaluation metrics
-│   │   ├── reporter.py             # Report generation (JSON/Excel)
-│   │   └── run.py                  # CLI entry point
+│   │   ├── __init__.py
+│   │   ├── evaluator.py            # EvaluationEngine (extends BaseONNXModel)
+│   │   └── reporter.py             # Report generation (JSON/Excel)
 │   │
 │   ├── inference/                  # Inference utilities
-│   │   ├── detector.py             # YOLO model wrapper for inference
-│   │   ├── counter.py              # Vehicle counting logic
-│   │   └── video_utils.py          # Video I/O and processing
+│   │   ├── __init__.py
+│   │   ├── detector.py             # YOLODetector (extends BaseONNXModel)
+│   │   ├── counter.py              # VehicleCounter - per-class tracking
+│   │   └── video_utils.py          # VideoProcessor + draw_detections + draw_counts
 │   │
 │   ├── preprocessing/              # Preprocessing
-│   │   └── preprocessor.py         # Image preprocessing
+│   │   ├── __init__.py
+│   │   └── preprocessor.py         # preprocess_image (letterbox resize, normalize)
 │   │
 │   └── postprocessing/             # Postprocessing
-│       ├── detections.py           # Detection handling
-│       └── nms.py                  # Non-maximum suppression
+│       ├── __init__.py
+│       ├── detections.py           # postprocess_detections, convert_3output, filter_vehicles
+│       └── nms.py                  # apply_nms (class-aware NMS with numerical stability)
 │
 ├── app/                            # Demo application
 │   └── run_demo.py                 # Traffic analysis demo entry point
@@ -101,15 +98,16 @@ quantization-yolov5/
 │   │   ├── magnitude_0.3_decoded_fp16.onnx
 │   │   ├── magnitude_0.5_decoded_fp16.onnx
 │   │   └── magnitude_0.7_decoded_fp16.onnx
+│   │   └── ...                     # Additional FP16 models
 │   │
 │   └── INT8_PTQ/                   # INT8 quantized models
-│       ├── yolov5s_int8_full.onnx     # Full INT8 (all ops)
-│       ├── yolov5s_int8_conv_only.onnx  # INT8 Conv-only (recommended)
-│       └── yolov5s_int8_mixed.onnx    # Mixed precision (experimental)
+│       ├── yolov5s_int8_full.onnx       # Full INT8 (all ops)
+│       ├── yolov5s_int8_conv_only.onnx  # INT8 Conv-only
+│       └── yolov5s_int8_mixed.onnx      # Mixed precision
 │
 ├── reports/                        # Output reports
-│   ├── benchmark_summary.xlsx      # Benchmark results (all models)
-│   ├── evaluation_summary.xlsx     # Evaluation results (all models)
+│   ├── benchmark_summary.xlsx
+│   ├── evaluation_summary.xlsx
 │   ├── int8_ptq_quick_benchmark.json
 │   ├── int8_ptq_quick_benchmark.xlsx
 │   └── *.json                      # Individual model reports
@@ -134,26 +132,20 @@ quantization-yolov5/
 
 ## Workflow
 
-### High-Level Pipeline
-
 ```
 Project
 │
-├── Stage 1: Validate ONNX FP32
-│   └── Verify ONNX model correctness
+├── Stage 1: Validate ONNX FP32 (checker + shape inference + runtime inference)
 │
 ├── Stage 2: Quantize
-│   ├── Option A: FP32 → FP16 (50% size reduction)
-│   └── Option B: FP32 → INT8 (73% size reduction)
+│   ├── Option A: FP32 → FP16 (python src/quantization/fp16.py)
+│   └── Option B: FP32 → INT8 (python src/quantization/int8_ptq.py)
 │
 ├── Stage 3: Validate Quantized Model
-│   └── Verify quantized model correctness
 │
-├── Stage 4: Benchmark FP32 vs Quantized
-│   └── Measure performance improvements
+├── Stage 4: Benchmark FP32 vs Quantized (latency, throughput, memory)
 │
-├── Stage 5: Evaluate Accuracy
-│   └── Compute COCO metrics (mAP, Precision, Recall)
+├── Stage 5: Evaluate Accuracy (COCO mAP metrics)
 │
 ├── Stage 6 (Optional): Sensitive Node Detection
 │   ├── Phase 1: Structural Analysis
@@ -161,33 +153,8 @@ Project
 │   ├── Phase 3: Sensitivity Classification
 │   └── Phase 4: Strategy Generation
 │
-└── Stage 7: Traffic Analysis Demo
-    └── Vehicle detection and counting
+└── Stage 7: Traffic Analysis Demo (vehicle detection and counting)
 ```
-
----
-
-## Quantization Options
-
-### FP16 Quantization
-- **Size Reduction**: ~50%
-- **Accuracy Impact**: Near-zero (usually < 0.1% mAP drop)
-- **Hardware Requirement**: CUDA-capable GPU for best performance
-- **Use Case**: When accuracy preservation is critical
-
-### INT8 PTQ Quantization
-- **Size Reduction**: ~73%
-- **Accuracy Impact**: ~0.7% mAP drop (Conv-only mode)
-- **Hardware Requirement**: CPU or GPU
-- **Use Case**: Edge deployment, maximum speedup
-
-| Feature | FP16 | INT8 (Conv-only) |
-|---------|------|-------------------|
-| Size Reduction | ~50% | ~73% |
-| mAP@50 Drop | < 0.1% | ~0.7% |
-| Speedup (CPU) | Slower than FP32 | 1.28x |
-| Speedup (GPU) | 1.5-2x | 2-3x |
-| Complexity | Low | Medium |
 
 ---
 
@@ -201,123 +168,103 @@ Project
    conda activate .venv-quant
    ```
 
-2. **Dataset** (for benchmarking and evaluation):
+2. **Additional dependencies**:
+   ```bash
+   pip install opencv-python pandas openpyxl tqdm
+   ```
+
+3. **Dataset** (for benchmarking and evaluation):
    - Place test images in `dataset/coco2017/val2017/`
    - Place COCO annotations in `dataset/coco2017/annotations/instances_val2017.json`
-   - Supports: .jpg, .jpeg, .png, .bmp, .tiff, .webp
+   - Supported formats: .jpg, .jpeg, .png, .bmp, .tiff, .webp
 
-### Running the Pipeline
+### 1. Validate ONNX Model
 
-#### 1. Quantize Models
-
-##### FP16 Quantization
-
-Convert FP32 ONNX models to FP16:
+Validate any ONNX model with checker, shape inference, and runtime inference:
 
 ```bash
-python src/quantization/run.py --model best_decoded
+python src/quantization/validator.py --model weights/Baseline/best_decoded.onnx
 ```
 
-With validation:
+Custom output path:
 ```bash
-python src/quantization/run.py --model best_decoded --validate
+python src/quantization/validator.py --model weights/Baseline/best_decoded.onnx --output logs/my_validation.json
 ```
 
-Validate existing model:
+**Validation checks**:
+- ONNX checker (structural validity)
+- Shape inference (tensor shape propagation)
+- Runtime inference (dummy forward pass with ONNX Runtime, returns output shape/dtype/min/max/mean)
+- Graph metadata extraction (nodes, inputs, outputs, opset)
+
+Output: `logs/{model}_validation_report.json`
+
+---
+
+### 2. Quantize Models
+
+#### FP16 Quantization (8-step pipeline)
+
+Convert FP32 → FP16 with full validation, benchmarking, and evaluation:
+
 ```bash
-python src/quantization/run.py --validate-only weights/baseline/best_decoded.onnx
+python src/quantization/fp16.py --model weights/Baseline/best_decoded.onnx
 ```
+
+Custom output:
+```bash
+python src/quantization/fp16.py --model weights/Baseline/best_decoded.onnx --output weights/FP16/best_decoded_fp16.onnx
+```
+
+**Pipeline steps**:
+1. Load FP32 model
+2. Validate FP32 (ONNX checker)
+3. Convert to FP16 (`convert_float_to_float16`)
+4. Fix YOLOv5 graph (Cast nodes + Upsample/Resize value info + graph outputs)
+5. Validate FP16 (ONNX checker)
+6. Save FP16 model
+7. Benchmark FP32 vs FP16
+8. Evaluate FP32 vs FP16 (COCO mAP)
 
 Output:
 - `weights/FP16/{model}_fp16.onnx` - Quantized FP16 model
-- `logs/{model}_validation_report.json` - Validation report (if --validate used)
+- `logs/{model}_fp16_benchmark.json` - Benchmark results
+- `reports/{model}_fp16_benchmark.xlsx` - Benchmark Excel
+- `logs/{model}_fp16_evaluation.json` - Evaluation results
+- `reports/{model}_fp16_evaluation.xlsx` - Evaluation Excel
 
-##### INT8 PTQ Quantization
+#### INT8 PTQ Quantization (7-step pipeline)
 
-Standard INT8 quantization to `weights/INT8_PTQ/`:
+Static INT8 quantization with calibration data:
 
 ```bash
 python src/quantization/int8_ptq.py \
     --model weights/Baseline/yolov5s.onnx \
-    --output weights/INT8_PTQ/yolov5s_int8_conv_only.onnx \
-    --op-types-to-quantize Conv  # Conv-only (recommended)
+    --output weights/INT8_PTQ/yolov5s_int8_conv_only.onnx
 ```
 
-**Important**: For YOLOv5, **Conv-only quantization** is the recommended approach. Full INT8 quantization (all ops) breaks the model (mAP = 0) because Q/DQ nodes destroy sigmoid outputs in the detection head. See [Sensitive Node Detection](#6-sensitive-node-detection-hybrid-algorithm) for details.
+**Pipeline steps**:
+1. Load FP32 model
+2. Validate FP32 (ONNX checker)
+3. Prepare calibration data reader (reads images from COCO dataset)
+4. Run INT8 PTQ (`quantize_static` with QDQ format, QInt8 weights, QUInt8 activations)
+5. Validate INT8 model (ONNX checker)
+6. Benchmark FP32 vs INT8
+7. Evaluate FP32 vs INT8 (COCO mAP)
 
 **Parameters**:
-- `--model`: Path to FP32 ONNX model
-- `--output`: Path for quantized model output
-- `--op-types-to-quantize`: Types of ops to quantize (default: all). Recommended: `Conv`
-- `--calib-dir`: Calibration dataset directory
-- `--max-samples`: Maximum calibration samples (default: 100)
-- `--input-size`: Input image size (default: 640)
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `--model` | Path to FP32 ONNX model | required |
+| `--output` | Path for quantized model | `<model>_int8.onnx` |
+| `--calib-dir` | Calibration dataset directory | `dataset/coco2017/val2017` |
+| `--max-samples` | Maximum calibration samples | 1000 |
+| `--input-size` | Model input size | 640 |
 
-#### 2. Benchmark
+**Note**: For YOLOv5, full INT8 quantization (all ops) can break the model because Q/DQ nodes destroy sigmoid outputs in the detection head. The `int8_ptq.py` script includes a `NODES_TO_EXCLUDE` list that excludes Silu and Concat nodes from quantization. See [Sensitive Node Detection](#4-sensitive-node-detection) for the underlying analysis.
 
-##### Benchmark all Models
-
-Scan weights/ directory for all model pairs, run benchmarks, and export results:
-
-```bash
-python src/benchmarking/run.py --all
-```
-
-Output:
-- `reports/*_benchmark_results.json` - Individual benchmark reports
-- `reports/benchmark_summary.xlsx` - Summary Excel with all models
-
-##### Benchmark Single Model
-
-```bash
-python src/benchmarking/run.py --model best_decoded
-```
-
-With custom iterations:
-```bash
-python src/benchmarking/run.py --model best_decoded --iterations 200 --warmup 20
-```
-
-##### Quick Benchmark for INT8 PTQ Models
-
-```bash
-python src/benchmarking/run_int8_ptq_quick.py
-```
-
-With custom parameters:
-```bash
-python src/benchmarking/run_int8_ptq_quick.py --iterations 50 --warmup 5 --max-images 500
-```
-
-Output:
-- `reports/int8_ptq_quick_benchmark.json` - JSON with all metrics
-- `reports/int8_ptq_quick_benchmark.xlsx` - Formatted Excel report
-
-#### 3. Evaluate Models
-
-Scan weights/ directory for all model pairs, run COCO evaluation, and export results:
-
-##### Evaluate all models
-```bash
-python src/evaluation/run.py --all
-```
-
-Output:
-- `reports/*_evaluation_results.json` - Individual evaluation reports
-- `reports/evaluation_summary.xlsx` - Summary Excel with mAP metrics
-
-##### Evaluate Single Model
-
-```bash
-python src/evaluation/run.py --model best_decoded
-```
-
-With custom thresholds:
-```bash
-python src/evaluation/run.py --model best_decoded --conf 0.30 --iou 0.50 --max-images 1000
-```
-
-#### 4. Traffic Analysis Demo
+---
+### 3. Traffic Analysis Demo
 
 Run vehicle detection and counting on video:
 
@@ -342,11 +289,20 @@ python app/run_demo.py \
     --max-frames 500
 ```
 
+**Demo pipeline**:
+1. Initialize `YOLODetector` (extends `BaseONNXModel`)
+2. Initialize `VideoProcessor` (video I/O)
+3. Initialize `VehicleCounter` (per-class tracking)
+4. Process frames: detect → count → draw detections → draw counts → write output
+5. Print final vehicle count summary
+
 Output:
-- Annotated video with bounding boxes and counts
+- `output/traffic_analysis_{video_name}.mp4` - Annotated video with bounding boxes and counts
 - Console output with vehicle counts per class
 
-#### 5. Sensitive Node Detection (Hybrid Algorithm)
+---
+
+### 4. Sensitive Node Detection
 
 Run the 4-phase hybrid sensitivity detection algorithm:
 
@@ -355,78 +311,55 @@ python src/quantization/sensitive_node_detector.py
 ```
 
 **Algorithm Phases**:
-1. **Phase 1: Structural Analysis** (~1s) - Pattern matching to find ~85 candidate nodes
-2. **Phase 2: Activation Error Analysis** (~10min) - Compare FP32 vs INT8 activations on 242 intermediate tensors
-3. **Phase 3: Sensitivity Classification** (~1s) - Apply 3 rules to classify ~76 sensitive nodes
-4. **Phase 4: Strategy Generation** (~1s) - Generate 3 exclusion strategies
+
+| Phase | Name | Description |
+|-------|------|-------------|
+| 1 | Structural Analysis (~1s) | Pattern matching to find ~85 candidate nodes with priority scores |
+| 2 | Activation Error Analysis (~10min) | Compare FP32 vs INT8 activations on ~242 intermediate tensors (RMSE + Cosine) |
+| 3 | Sensitivity Classification (~1s) | Apply 3 rules to classify ~76 sensitive nodes |
+| 4 | Strategy Generation (~1s) | Generate Conservative/Moderate/Aggressive exclusion strategies |
+
+**Phase 1 - Priority Assignments**:
+| Priority | Condition | Reason |
+|----------|-----------|--------|
+| 1.0 | Node name contains "24" or "Detect" | Detection head |
+| 0.9 | Mul/Add/Pow after Sigmoid/Silu | Post-processing |
+| 0.7 | Concat | Mixes different ranges |
+| 0.5 | Reshape/Transpose | Shape operations |
+
+**Phase 3 - Classification Rules**:
+| Rule | Condition | Reason |
+|------|-----------|--------|
+| 1 | priority >= 0.9 | Structural high priority |
+| 2 | rmse > 0.05 OR cosine < 0.98 | High activation error |
+| 3 | priority >= 0.7 AND sensitivity > 0.3 | Combined medium |
 
 **Configuration** (in `sensitive_node_detector.py`):
 ```python
 FP32_MODEL = Path("weights/Baseline/yolov5s.onnx")
 INT8_MODEL = Path("weights/INT8_PTQ/yolov5s_int8_full.onnx")
-RMSE_THRESHOLD = 0.05     # RMSE threshold for classification
-COSINE_THRESHOLD = 0.98    # Cosine similarity threshold
-MAX_SAMPLES = 100          # Calibration samples
+RMSE_THRESHOLD = 0.05        # RMSE threshold
+COSINE_THRESHOLD = 0.98       # Cosine similarity threshold
+MAX_SAMPLES = 100             # Calibration samples
 ```
 
-Output:
-- `logs/sensitive_node_detection_results.json` - Full results with metrics per node
-
 **Generated Strategies**:
+| Strategy | Selection Criteria | Use Case |
+|----------|-------------------|----------|
+| **Conservative** | Top 10 nodes with priority >= 0.9 | Best accuracy |
+| **Moderate** | Top 20 nodes with sensitivity > 0.3 | Balanced |
+| **Aggressive** | All sensitive nodes | Maximum size reduction |
 
-| Strategy | # Nodes | Use Case |
-|----------|---------|----------|
-| **Conservative** | 10 | Best accuracy, only detection head nodes |
-| **Moderate** | 20 | Balanced, high sensitivity score nodes |
-| **Aggressive** | All sensitive | Maximum size reduction |
+Output:
+- `logs/sensitive_node_detection_results.json` - Full results with:
+  - Phase 1 structural candidates (~85 nodes with priorities)
+  - Phase 2 activation metrics (RMSE, Cosine for ~242 tensors)
+  - Phase 3 classification results (~76 sensitive nodes with reasons)
+  - Phase 4 strategies (node lists for Conservative/Moderate/Aggressive)
 
 For full algorithm details, see:
 - `sensitive_node_detection_algorithm.md` (top-level overview)
 - `docs/sensitive_node_detection_algorithm.md` (detailed documentation)
-
----
-
-## Sensitive Node Detection Algorithm
-
-### Problem: Full INT8 Quantization Breaks YOLOv5
-
-When quantizing the entire YOLOv5 model to INT8, the model loses detection capability (mAP = 0):
-
-| Model | mAP@50 | Predictions | Status |
-|-------|--------|-------------|--------|
-| FP32 | 0.5184 | 6,004 | ✅ Baseline |
-| Full INT8 | 0.0000 | 0 | ❌ Broken |
-
-**Root Cause**: Q/DQ nodes mix sigmoid values [0,1] with box values [0,640] in the same tensor, crushing sigmoid channels to zero.
-
-### Solution: Hybrid Sensitivity Detection
-
-Combine structural analysis and activation error analysis to identify nodes that should be excluded from quantization.
-
-```
-Sensitivity Score = 0.6 × RMSE_Score + 0.4 × Cosine_Score
-```
-
-### Classification Rules
-
-| Rule | Condition | Reason |
-|------|-----------|--------|
-| 1 | priority >= 0.9 | Detection head / post-processing |
-| 2 | rmse > 0.05 OR cosine < 0.98 | High activation error |
-| 3 | priority >= 0.7 AND sensitivity > 0.3 | Combined signal |
-
-### Key Finding: Conv-only is Optimal
-
-After extensive experimentation, **Conv-only INT8 quantization** produces the best results:
-
-| Model | mAP@50 | Size | Speedup |
-|-------|--------|------|---------|
-| FP32 | 0.5184 | 27.99 MB | 1.0x |
-| INT8 Conv-only | **0.5113** | **7.55 MB** | **1.28x** |
-| INT8 Mixed | 0.5043 | 7.55 MB | 1.19x |
-| INT8 Full | 0.0000 | 7.55 MB | - |
-
-**Recommendation**: Always use `op_types_to_quantize=["Conv"]` for YOLOv5 quantization.
 
 ---
 
@@ -435,58 +368,43 @@ After extensive experimentation, **Conv-only INT8 quantization** produces the be
 ### Generated Files
 
 #### Benchmark Reports
-
 | File | Description |
 |------|-------------|
 | `reports/benchmark_summary.xlsx` | Summary of all model benchmarks |
 | `reports/{model}_benchmark_results.json` | Individual benchmark results |
-| `reports/int8_ptq_quick_benchmark.xlsx` | INT8 PTQ quick benchmark results |
+| `reports/int8_ptq_quick_benchmark.xlsx` | INT8 PTQ quick benchmark |
 | `reports/int8_ptq_quick_benchmark.json` | INT8 PTQ quick benchmark data |
 
-**Excel Columns:**
-- Model, Precision, Size (MB), Avg Latency (ms), Min/Max Latency, Std, P95, P99
-- FPS, Peak Memory (MB), Avg Memory (MB), Speedup, Latency Reduction (%)
+**Excel columns**: Model, Precision, Size (MB), Avg/Min/Max/Std/P95/P99 Latency (ms), FPS, Peak/Avg Memory (MB), Speedup, Latency Reduction (%)
 
 #### Evaluation Reports
-
 | File | Description |
 |------|-------------|
 | `reports/evaluation_summary.xlsx` | Summary of all model evaluations |
 | `reports/{model}_evaluation_results.json` | Individual evaluation results |
 
-**Excel Columns:**
-- Model, Precision, Recall, mAP50, mAP50-95, Num Images, Num Predictions, Eval Time, Notes
+**Excel columns**: Model, Precision, Recall, mAP50, mAP50-95, Num Images, Num Predictions, Eval Time, Notes
 
 #### Validation Reports
-
 | File | Description |
 |------|-------------|
 | `logs/{model}_validation_report.json` | ONNX model validation results |
 
-**Report Contents:**
-- Checker pass/fail status
-- Runtime inference test results
-- Model metadata (inputs, outputs, opset)
+**Report contents**: Checker status, runtime inference results (output shape, dtype, min/max/mean), graph info (nodes, inputs, outputs, opset)
 
 #### Sensitive Node Detection
-
 | File | Description |
 |------|-------------|
 | `logs/sensitive_node_detection_results.json` | Full sensitivity detection results |
 
-**Report Contents:**
-- Phase 1 structural candidates (~85 nodes)
-- Phase 2 activation metrics (RMSE, Cosine for ~242 tensors)
-- Phase 3 classification results (~76 sensitive nodes)
-- Phase 4 strategies (conservative/moderate/aggressive)
+**Report contents**: Phase 1-4 results with metrics, candidate nodes, and exclusion strategies
 
 #### Traffic Analysis
-
 | File | Description |
 |------|-------------|
 | `output/traffic_analysis_{video_name}.mp4` | Annotated video with detections and counts |
 
-**Console Output:**
+**Console output**:
 ```
 VEHICLE COUNT SUMMARY
 car            :  152
@@ -502,22 +420,17 @@ TOTAL          :  479
 
 ## Configuration
 
-### Centralized Configuration
-
 All configuration is in `src/core/config.py`:
 
 ```python
-# Model paths
-MODELS_DIR = "weights"
-DATASET_DIR = "dataset/coco2017/val2017"
-
-# Quantization parameters
-QUANTIZATION_CONFIG = {
-    "min_positive_val": 1e-7,
-    "max_finite_val": 3.4e+38,
-    "keep_io_types": False,
-    "disable_shape_infer": False,
-}
+# Project paths
+BASE_DIR = Path(__file__).parent.parent.parent.resolve()
+MODELS_DIR = BASE_DIR / "weights"
+DATASET_DIR = BASE_DIR / "dataset" / "coco2017" / "val2017"
+ANNOTATION_FILE = BASE_DIR / "dataset" / "coco2017" / "annotations" / "instances_val2017.json"
+LOGS_DIR = BASE_DIR / "logs"
+REPORTS_DIR = BASE_DIR / "reports"
+OUTPUT_DIR = BASE_DIR / "output"
 
 # Benchmark parameters
 BENCHMARK_CONFIG = {
@@ -536,9 +449,16 @@ MODEL_CONFIG = {
     "iou_threshold": 0.45,
 }
 
+# COCO class names (80 classes) - full list in config.py
+COCO_CLASS_NAMES = ["person", "bicycle", "car", ...]
+
+# Vehicle classes (COCO IDs: bicycle=1, car=2, motorcycle=3, bus=5, truck=7)
+VEHICLE_CLASS_IDS = [1, 2, 3, 5, 7]
+VEHICLE_CLASS_NAMES = ["bicycle", "car", "motorcycle", "bus", "truck"]
+
 # Traffic analysis configuration
 TRAFFIC_CONFIG = {
-    "vehicle_class_ids": [1, 2, 3, 5, 7],  # bicycle, car, motorcycle, bus, truck
+    "vehicle_class_ids": VEHICLE_CLASS_IDS,
     "conf_threshold": 0.25,
     "iou_threshold": 0.45,
     "colors": {
@@ -549,129 +469,119 @@ TRAFFIC_CONFIG = {
         "bicycle": (255, 255, 0),
     },
 }
+
+# ONNX export parameters
+ONNX_EXPORT_CONFIG = {
+    "opset_version": 14,
+    "dynamic_axes": True,
+    "simplify": False,
+}
 ```
+
+The `Config` class provides helper methods:
+- `get_onnx_providers()` - Auto-detect CUDA/CPU ONNX Runtime providers
+- `ensure_directories()` - Create necessary directories
+- `get_model_paths(model_name)` - Get FP32/FP16 model paths
 
 ---
 
-## Module Description
+## Module Descriptions
+
+### src/core/base.py
+**Purpose**: Base class for ONNX model wrappers. Eliminates duplicated session creation and metadata extraction.
+
+**Key Components**:
+- `ModelMetadata` dataclass - Stores input_name, input_shape, input_type, output_names, model_path, providers
+- `BaseONNXModel` class - Session creation, metadata extraction, inference, warmup
+  - Auto-detects ONNX Runtime providers (CUDA > CPU)
+  - `run()` method for inference with output_names
+  - `warmup()` for pre-benchmark warmup
 
 ### src/core/config.py
+**Purpose**: Centralized configuration management. Contains project paths, benchmark/model/traffic configs, COCO class names, vehicle class IDs, and `Config` singleton class.
 
-**Purpose**: Centralized configuration management.
-
-**Key Components**:
-- Project path definitions
-- Quantization parameters
-- Benchmarking parameters
-- Model parameters (YOLOv5, COCO classes)
-- Traffic analysis configuration
-- ONNX export settings
-- ONNX Runtime provider selection
-- Utility functions for directory creation
+### src/core/path_setup.py
+**Purpose**: Ensures project root is importable when running scripts directly. Used by all runnable scripts:
+```python
+exec(open(Path(__file__).resolve().parent.parent / 'core' / 'path_setup.py').read())
+```
 
 ### src/quantization/fp16.py
-
-**Purpose**: FP32 to FP16 model conversion.
-
-**Key Components**:
-- `convert_to_fp16()` - Convert FP32 model to FP16 using `onnxconverter_common`
-- Shape inference and ONNX checker integration
-- Automatic handling of float tensors
+**Purpose**: FP32 → FP16 conversion with 8-step pipeline (load → validate → convert → fix → validate → save → benchmark → evaluate).
+- `convert_to_fp16()` - Uses `onnxconverter_common`'s `convert_float_to_float16`
+- `fix_yolov5_fp16_graph()` - Fixes Cast nodes + Upsample/Resize value info for YOLOv5 FP16 compliance
+- Runs benchmark and COCO evaluation automatically after conversion
 
 ### src/quantization/int8_ptq.py
+**Purpose**: INT8 Post-Training Quantization with 7-step pipeline (load → validate → calibrate → quantize → validate → benchmark → evaluate).
+- `CocoCalibrationDataReader` - Calibration data reader extending `CalibrationDataReader` from ONNX Runtime
+- `NODES_TO_EXCLUDE` - List of Silu and Concat nodes excluded from quantization
+- Uses QDQ format with per-channel quantization, QInt8 weights, QUInt8 activations
 
-**Purpose**: INT8 Post-Training Quantization.
-
-**Key Components**:
-- `quantize_static_int8()` - Static INT8 quantization with calibration
-- `CocoCalibrationDataReader` - COCO dataset calibration reader
-- Support for selective op quantization (Conv-only recommended)
-- Weight quantization options (QInt8 vs QUInt8)
+### src/quantization/validator.py
+**Purpose**: ONNX model validation with 3 checks:
+1. ONNX checker (`check_model`)
+2. Shape inference (`infer_shapes`)
+3. Runtime inference via ONNX Runtime with dummy input
+Extracts graph metadata and saves JSON report.
 
 ### src/quantization/sensitive_node_detector.py
-
-**Purpose**: Hybrid sensitivity detection for mixed precision.
-
-**Key Components**:
-- `structural_analysis()` - Phase 1: Pattern matching for priority nodes
-- `activation_error_analysis()` - Phase 2: RMSE + Cosine similarity on all tensors
+**Purpose**: 4-phase hybrid sensitivity detection algorithm.
+- `structural_analysis()` - Phase 1: priority-based pattern matching
+- `activation_error_analysis()` - Phase 2: RMSE + Cosine similarity on all intermediate tensors
 - `classify_sensitive_nodes()` - Phase 3: 3-rule classification
 - `generate_exclusion_strategies()` - Phase 4: Conservative/Moderate/Aggressive strategies
 
-### src/quantization/validator.py
-
-**Purpose**: ONNX model validation.
-
-**Key Components**:
-- ONNX checker validation
-- Shape inference validation
-- Runtime inference validation (CUDA/CPU)
-- JSON report generation
-
 ### src/benchmarking/benchmark.py
+**Purpose**: Core benchmarking engine extending `BaseONNXModel`.
+- `InferenceMetrics` dataclass - Stores model_size_mb, latency stats (avg/min/max/std/P95/P99), throughput_fps, memory stats
+- `BenchmarkEngine.benchmark()` - Runs warmup + timed iterations with tracemalloc memory tracking
+- `load_test_images()` - Loads images from COCO dataset or directory glob
+- `compare_benchmarks()` - Computes speedup and reduction percentages
 
-**Purpose**: Core benchmarking engine.
-
-**Key Components**:
-- `BenchmarkEngine` class - Model loading and inference timing
-- `InferenceMetrics` dataclass - Latency, throughput, memory metrics
-- `compare_benchmarks()` - Compare two sets of metrics
+### src/benchmarking/reporter.py
+**Purpose**: Save benchmark results to JSON and Excel. Handles FP32/FP16/INT8 precision rows with dynamic key assignment.
 
 ### src/benchmarking/run_int8_ptq_quick.py
-
-**Purpose**: Quick benchmark runner for INT8 PTQ models.
-
-**Key Components**:
-- `find_int8_ptq_models()` - Auto-detect FP32 + INT8 variants
-- `benchmark_single_model()` - Benchmark individual model
-- `run_quick_benchmark()` - Full benchmark pipeline
-- `print_comparison_table()` - Formatted console output
-- Excel and JSON report generation
+**Purpose**: Quick benchmark for INT8 PTQ models. Auto-detects FP32 + INT8 variants, benchmarks all, prints comparison table, saves JSON + Excel.
 
 ### src/evaluation/evaluator.py
+**Purpose**: COCO evaluation engine extending `BaseONNXModel`.
+- Handles both single-output [N, 85] and 3-output (boxes, scores, class_ids) formats
+- `evaluate_dataset()` - Process all images with progress logging
+- `compute_metrics()` - Run COCOeval for Precision, Recall, mAP50, mAP50-95, F1-score
 
-**Purpose**: COCO evaluation metrics.
-
-**Key Components**:
-- COCO metric computation (Precision, Recall, mAP50, mAP50-95)
-- `evaluate_model()` - Full evaluation pipeline
-- JSON report generation
+### src/evaluation/reporter.py
+**Purpose**: Save evaluation results to JSON and Excel with mAP diff calculations.
 
 ### src/inference/detector.py
-
-**Purpose**: YOLO model wrapper for inference.
-
-**Key Components**:
-- `YOLODetector` class - Model loading and inference
-- `detect()` - General object detection
-- `detect_vehicles()` - Vehicle-only detection
-- Automatic handling of different ONNX output formats
+**Purpose**: YOLO detector extending `BaseONNXModel`.
+- `detect()` - General object detection with automatic output format handling
+- `detect_vehicles()` - Vehicle-only detection with `filter_vehicles()`
 
 ### src/inference/counter.py
-
-**Purpose**: Vehicle counting logic.
-
-**Key Components**:
-- `VehicleCounter` class - Track counts per class
-- `SimpleCounter` class - Frame-level counting
-- Statistics tracking and reporting
+**Purpose**: Vehicle counting. `VehicleCounter` class tracks per-class counts, provides frame-level and total statistics, formatted summary output.
 
 ### src/inference/video_utils.py
-
 **Purpose**: Video I/O and processing.
+- `VideoProcessor` - Video reading, writing, frame processing with progress bar
+- `draw_detections()` - Draw bounding boxes with labels and confidence scores
+- `draw_counts()` - Draw vehicle counts overlay with semi-transparent background
 
-**Key Components**:
-- `VideoProcessor` class - Video reading/writing
-- `draw_detections()` - Draw bounding boxes
-- `draw_counts()` - Draw vehicle counts on frame
+### src/preprocessing/preprocessor.py
+**Purpose**: Image preprocessing. `preprocess_image()` does BGR→RGB, letterbox resize, padding, normalization to [0,1], CHW transpose, batch dimension. Supports float16/float32 dtype.
+
+### src/postprocessing/detections.py
+**Purpose**: Detection post-processing.
+- `postprocess_detections()` - Process [N, 85] format: parse, convert to original coords, filter by conf, apply NMS
+- `convert_3output_to_detections()` - Process 3-output format (boxes/scores/class_ids)
+- `filter_vehicles()` / `filter_by_class()` - Filter detections by class
+- `format_detections()` - Add class_name field
+
+### src/postprocessing/nms.py
+**Purpose**: Class-aware NMS with numerical stability (float64, NaN/Inf validation, bounds clipping). `apply_nms()` sorts by score and suppresses same-class boxes above IoU threshold.
 
 ### app/run_demo.py
+**Purpose**: Traffic analysis demo. Uses `YOLODetector`, `VideoProcessor`, `VehicleCounter` to process video frames, detect vehicles, draw annotations, and print per-class statistics.
 
-**Purpose**: Traffic analysis demo entry point.
-
-**Features**:
-- Vehicle detection and counting
-- Annotated video output
-- Per-class statistics
-- Modular design for future extensions
 
