@@ -1,8 +1,13 @@
 """
 ONNX model validation.
 Runs checker, shape inference, ONNX Runtime inference, extracts graph info.
+
+Usage:
+    python src/quantization/validator.py --model weights/best_decoded.onnx
 """
 
+import sys
+import argparse
 import json
 import onnx
 import onnxruntime as ort
@@ -11,7 +16,10 @@ import logging
 from pathlib import Path
 from typing import Dict, Any
 
-from ..core.config import Config
+# Setup Python path so src/ is importable
+exec(open(Path(__file__).resolve().parent.parent / 'core' / 'path_setup.py').read())
+
+from src.core.config import Config, LOGS_DIR
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +135,7 @@ def validate_onnx(path: Path) -> Dict[str, Any]:
         runtime = runtime_inference(model_inferred)
     except RuntimeError as e:
         if "CUDAExecutionProvider" in str(e) or "Type Error" in str(e):
-            logger.warning(f"FP16 inference skipped: requires CUDA (CPU ONNX Runtime does not support FP16 Conv). Error: {e}")
+            logger.warning(f"Error: {e}")
             runtime = {
                 "inference_successful": False,
                 "error": "FP16 requires CUDAExecutionProvider",
@@ -155,3 +163,41 @@ def save_report(report: Dict[str, Any], output_path: Path):
     with open(output_path, "w") as f:
         json.dump(report, f, indent=2, default=str)
     logger.info(f"Report saved: {output_path}")
+
+
+def parse_args():
+    """Parse command line arguments."""
+    parser = argparse.ArgumentParser(description="Validate ONNX model")
+    parser.add_argument("--model", type=Path, required=True,
+                        help="Path to ONNX model")
+    parser.add_argument("--output", type=Path, default=None,
+                        help="Path to save validation report (default: logs/<model_name>_validation_report.json)")
+    return parser.parse_args()
+
+def main():
+    """Main entry point for validation."""
+    logging.basicConfig(level=logging.INFO, format="%(message)s", handlers=[logging.StreamHandler()])
+    
+    args = parse_args()
+
+    if not args.model.exists():
+        logger.error(f"Model not found: {args.model}")
+        return 1
+
+    logger.info("=" * 50)
+    logger.info("ONNX MODEL VALIDATION")
+    logger.info("=" * 50)
+    logger.info(f"  Model  : {args.model}")
+    logger.info(f"  Size   : {args.model.stat().st_size / 1024**2:.2f} MB")
+
+    report = validate_onnx(args.model)
+    
+    report_path = args.output or LOGS_DIR / f"{args.model.stem}_validation_report.json"
+    save_report(report, report_path)
+
+    logger.info("VALIDATION COMPLETE")
+    logger.info("=" * 54)
+    return 0
+
+if __name__ == "__main__":
+    exit(main())

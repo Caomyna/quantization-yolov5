@@ -8,8 +8,15 @@ __pycache__/
 models/
 yolov5/
 dataset/
+weights_v2/
+Pruned/
 
 Report.md
-
+document.md
+diagrams.md
+reports/
 logs/
-
+src/postprocessing/nms.py.backup
+docs/
+src/benchmarking/run.py
+run_int8_ptq_quick.py

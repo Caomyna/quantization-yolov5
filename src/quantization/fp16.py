@@ -37,7 +37,13 @@ def load_model(path: Path) -> onnx.ModelProto:
 def convert_to_fp16(model: onnx.ModelProto) -> onnx.ModelProto:
     """Convert FP32 model to FP16."""
     # Convert all weights and activations to FP16
-    fp16_model = convert_float_to_float16(model, keep_io_types=False, check_fp16_ready=False)
+    fp16_model = convert_float_to_float16(
+        model, 
+        keep_io_types=False, 
+        check_fp16_ready=False,
+        
+    )
+
     fp16_model = onnx.shape_inference.infer_shapes(fp16_model)
     logger.info("Converted to FP16 (fixed Cast nodes)")
     return fp16_model
